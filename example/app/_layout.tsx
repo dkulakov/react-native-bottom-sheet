@@ -121,6 +121,10 @@ export default function RootLayout() {
               options={{ title: 'Modal with FlatList', headerShown: false }}
             />
             <Stack.Screen
+              name="modal-web-view"
+              options={{ title: 'Modal with WebView', headerShown: false }}
+            />
+            <Stack.Screen
               name="fixed-detent-scroll-view"
               options={{
                 title: 'Fixed detent ScrollView',

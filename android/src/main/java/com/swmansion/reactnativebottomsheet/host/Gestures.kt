@@ -4,6 +4,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.webkit.WebView
 import com.facebook.react.uimanager.RootView
 import kotlin.math.abs
 import kotlin.math.min
@@ -24,6 +25,7 @@ internal class Gestures(
   private var activePointerId = MotionEvent.INVALID_POINTER_ID
   private var scrimPressed = false
   private var scrimTouchActive = false
+  private var scrollableOwnsTouch = false
 
   // How far the drag has gone past the largest detent, before tension.
   private var overdrag = 0f
@@ -31,6 +33,8 @@ internal class Gestures(
   fun onInterceptTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
       scrollCoordination.clearNestedScrollState()
+      scrollCoordination.webPageScroll.beginTouch(event.eventTime)
+      scrollableOwnsTouch = false
     }
     if (event.actionMasked == MotionEvent.ACTION_DOWN && !card.cardContains(event.x, event.y)) {
       if (scrim.isScrimVisible()) {
@@ -66,7 +70,7 @@ internal class Gestures(
         scrollCoordination.nestedPanSettled = false
       }
       MotionEvent.ACTION_MOVE -> {
-        if (activePointerId == MotionEvent.INVALID_POINTER_ID) return false
+        if (activePointerId == MotionEvent.INVALID_POINTER_ID || scrollableOwnsTouch) return false
         val pointerIndex = event.findPointerIndex(activePointerId)
         if (pointerIndex < 0) return false
         val x = event.getX(pointerIndex)
@@ -83,8 +87,25 @@ internal class Gestures(
           // scroller lies on the touched path, a sideways move stays with
           // whatever owns it.
           val touchedHit = scrollCoordination.findScrollableHitAtTouch()
-          val claimsSideways = touchedHit != null && !touchedHit.throughHorizontalScroller
+          // A touched web page that hasn't answered yet may have such a
+          // scroller. Inside a scroll view, its answer doesn't matter.
+          val awaitsWebPage =
+            (touchedHit == null || touchedHit.view is WebView) &&
+              scrollCoordination.webPageScroll.isAwaitingAnswer(event.eventTime)
+          val claimsSideways =
+            touchedHit != null && !touchedHit.throughHorizontalScroller && !awaitsWebPage
           if (!claimsSideways && abs(dy) <= abs(dx)) return false
+
+          // Where a scrollable would keep the drag, wait for the page to say whether it has one
+          // here. A scrollable found without asking takes the drag right away.
+          val level = scrollCoordination.coordinationLevel(expanding = dy < 0)
+          if (
+            awaitsWebPage &&
+              (level == ScrollCoordinationLevel.NONE ||
+                snapping.isAtMaxDragCandidate(state.targetIndex))
+          ) {
+            return leaveToScrollable(touchedHit, dy)
+          }
 
           // Outside a scrollable, the sheet rubber-bands up past its largest detent.
           val canMoveSheet =
@@ -94,11 +115,10 @@ internal class Gestures(
             } else {
               state.sheetContainer.translationY < dragRange.endInclusive - 1f
             }
-          if (!canMoveSheet) return false
+          if (!canMoveSheet) return leaveToScrollable(touchedHit, dy)
 
           if (touchedHit != null) {
-            val level = scrollCoordination.coordinationLevel(expanding = dy < 0)
-            if (level == ScrollCoordinationLevel.NONE) return false
+            if (level == ScrollCoordinationLevel.NONE) return leaveToScrollable(touchedHit, dy)
 
             // A supported nested-scrolling child keeps the touch stream for a
             // handoff direction. Initial-only—and unsupported handoff—use the
@@ -120,6 +140,7 @@ internal class Gestures(
             announceGestureTakeover(event)
             return true
           }
+          return leaveToScrollable(touchedHit, dy)
         }
       }
       MotionEvent.ACTION_UP,
@@ -134,6 +155,14 @@ internal class Gestures(
         }
       }
     }
+    return false
+  }
+
+  // A scrollable that takes the start of a drag keeps it until the finger lifts. Android's own
+  // scrollables stop the sheet from intercepting once they scroll, but a WebView doesn't, and the
+  // sheet would take the drag over when the page reaches its start.
+  private fun leaveToScrollable(hit: ScrollCoordination.TouchHit.Scrollable?, dy: Float): Boolean {
+    scrollableOwnsTouch = hit != null && (dy < 0 || !scrollCoordination.isScrollViewAtTop())
     return false
   }
 
@@ -301,6 +330,7 @@ internal class Gestures(
     activePointerId = MotionEvent.INVALID_POINTER_ID
     scrimPressed = false
     scrimTouchActive = false
+    scrollableOwnsTouch = false
   }
 }
 

@@ -3,6 +3,7 @@ package com.swmansion.reactnativebottomsheet.host
 import android.graphics.Matrix
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.ScrollView
 import androidx.core.view.NestedScrollingChild
 import androidx.core.view.NestedScrollingParentHelper
@@ -19,6 +20,7 @@ internal class ScrollCoordination(private val state: SheetState, private val sna
   private val hitTestInverseMatrix = Matrix()
   private val hitTestPoint = FloatArray(2)
   private val nestedScrollingParentHelper = NestedScrollingParentHelper(state.hostView)
+  val webPageScroll = WebPageScroll()
   var nestedTouchTarget: View? = null
   private var nestedTouchWasEnabled = false
   var nestedTouchInverted = false
@@ -232,6 +234,7 @@ internal class ScrollCoordination(private val state: SheetState, private val sna
 
   fun isScrollViewAtTop(): Boolean {
     val scrollView = findScrollableAtTouch() ?: return true
+    if (scrollView is WebView && webPageScroll.isScrolledFromStart) return false
     val inverted = isViewInverted(scrollView)
     return if (inverted) !scrollView.canScrollVertically(1) else !scrollView.canScrollVertically(-1)
   }
@@ -336,11 +339,16 @@ internal class ScrollCoordination(private val state: SheetState, private val sna
           continue
         }
         when (val hit = findScrollableAtPoint(child, childX, childY)) {
-          is TouchHit.Scrollable ->
+          is TouchHit.Scrollable -> {
+            // A scroll view takes vertical drags away from a WebView inside it, such as an ad
+            // banner in a list, so it is the one that scrolls here.
+            val scrollable =
+              if (hit.view is WebView && isVerticallyScrollable(view)) view else hit.view
             return TouchHit.Scrollable(
-              hit.view,
+              scrollable,
               hit.throughHorizontalScroller || isHorizontallyScrollable(view),
             )
+          }
           is TouchHit.Blocked -> {
             childBlocked = true
             childThroughHorizontalScroller = hit.throughHorizontalScroller
@@ -351,8 +359,12 @@ internal class ScrollCoordination(private val state: SheetState, private val sna
       }
     }
 
-    val throughHorizontalScroller = childThroughHorizontalScroller || isHorizontallyScrollable(view)
-    if (isVerticallyScrollable(view)) {
+    val webPage = if (view is WebView) webPageScroll.apply { ask(view, x, y) } else null
+    val throughHorizontalScroller =
+      childThroughHorizontalScroller ||
+        isHorizontallyScrollable(view) ||
+        webPage?.scrollsHorizontally == true
+    if (isVerticallyScrollable(view) || webPage?.scrollsVertically == true) {
       return TouchHit.Scrollable(view, throughHorizontalScroller)
     }
     return if (childBlocked || pointerEvents != PointerEvents.BOX_NONE) {
