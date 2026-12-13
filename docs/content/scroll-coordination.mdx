@@ -91,15 +91,6 @@ enabled. Components such as `WebView` and bespoke scrollers that do not
 participate in nested scrolling use `initial` behavior as a fallback and cannot
 switch consumers in the middle of a gesture.
 
-Elements that scroll inside a `WebView` page, as in many web apps, count as
-scrollables too. On Android, the sheet can only learn about them from the page
-itself, so those in an `iframe`, or in a `WebView` with JavaScript turned off,
-are not recognized on Android. Where such an element would keep the drag, the
-sheet waits for the page’s answer for up to 150 ms after the touch begins, then
-treats the page as having nothing to scroll there. With `react-native-webview`,
-leave `nestedScrollEnabled` off: it makes the `WebView` keep every drag that
-starts on the page.
-
 On the web, handoff works with any ancestor element of the touch that has
 `overflow-y: auto` or `scroll` and actually overflows. Inverted lists are
 recognized by a negative vertical scale, as React Native Web renders them. Mouse

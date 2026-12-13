@@ -20,7 +20,6 @@ internal class ScrollCoordination(private val state: SheetState, private val sna
   private val hitTestInverseMatrix = Matrix()
   private val hitTestPoint = FloatArray(2)
   private val nestedScrollingParentHelper = NestedScrollingParentHelper(state.hostView)
-  val webPageScroll = WebPageScroll()
   var nestedTouchTarget: View? = null
   private var nestedTouchWasEnabled = false
   var nestedTouchInverted = false
@@ -234,7 +233,6 @@ internal class ScrollCoordination(private val state: SheetState, private val sna
 
   fun isScrollViewAtTop(): Boolean {
     val scrollView = findScrollableAtTouch() ?: return true
-    if (scrollView is WebView && webPageScroll.isScrolledFromStart) return false
     val inverted = isViewInverted(scrollView)
     return if (inverted) !scrollView.canScrollVertically(1) else !scrollView.canScrollVertically(-1)
   }
@@ -359,12 +357,8 @@ internal class ScrollCoordination(private val state: SheetState, private val sna
       }
     }
 
-    val webPage = if (view is WebView) webPageScroll.apply { ask(view, x, y) } else null
-    val throughHorizontalScroller =
-      childThroughHorizontalScroller ||
-        isHorizontallyScrollable(view) ||
-        webPage?.scrollsHorizontally == true
-    if (isVerticallyScrollable(view) || webPage?.scrollsVertically == true) {
+    val throughHorizontalScroller = childThroughHorizontalScroller || isHorizontallyScrollable(view)
+    if (isVerticallyScrollable(view)) {
       return TouchHit.Scrollable(view, throughHorizontalScroller)
     }
     return if (childBlocked || pointerEvents != PointerEvents.BOX_NONE) {
